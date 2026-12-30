@@ -1,0 +1,12 @@
+{
+  "name": "india-life-multiplayer-prototype",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Browser 3D multiplayer prototype for INDIA LIFE",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

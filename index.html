@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#07111f"><title>INDIA LIFE — Multiplayer</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07111f;color:#fff;font-family:system-ui,Arial}#game{position:fixed;inset:0}canvas{display:block}
+.panel{background:#071525d9;border:1px solid #ffffff24;border-radius:13px;backdrop-filter:blur(12px);box-shadow:0 8px 25px #0005}
+button,input{font:inherit;border-radius:9px;border:1px solid #ffffff25;padding:9px;background:#132b42;color:#fff}button{cursor:pointer;font-weight:650}button.primary{background:#e5ae59;color:#241606;border:0}
+#top{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}#brand,#status{padding:10px 12px;pointer-events:auto}#brand b{color:#ffd17e;letter-spacing:2px}#brand small{display:block;color:#aebed0;font-size:9px}#status{font-size:11px}
+#side{position:absolute;right:10px;top:82px;display:grid;gap:7px;width:160px}#players{padding:9px;font-size:11px;max-height:130px;overflow:auto}#chat{padding:9px;height:185px;display:flex;flex-direction:column;gap:6px}#messages{font-size:11px;overflow:auto;flex:1;color:#d7e4ef}#chatrow{display:flex;gap:4px}#chatrow input{width:100%;min-width:0;font-size:11px}#chatrow button{font-size:10px}
+#bottom{position:absolute;left:12px;bottom:12px;display:flex;gap:8px;align-items:end}#hint{padding:9px;font-size:11px;max-width:300px}#joystick{display:none;position:absolute;left:22px;bottom:100px;width:116px;height:116px;border-radius:50%;background:#06101d88;border:1px solid #ffffff44;touch-action:none}#stick{position:absolute;left:34px;top:34px;width:48px;height:48px;border-radius:50%;background:#e8b45fdd;border:2px solid #fff9}
+#login{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#020812d9;padding:18px;z-index:5}#loginbox{width:min(380px,100%);padding:22px}#loginbox h1{color:#ffd17e;letter-spacing:2px;font-size:23px;margin:0 0 5px}#loginbox p{font-size:13px;color:#afc0d2;line-height:1.5}#loginbox input{width:100%;margin:8px 0}#loginbox button{width:100%}
+#toast{position:absolute;top:80px;left:50%;transform:translateX(-50%);padding:9px 14px;opacity:0;pointer-events:none;font-size:11px;transition:opacity .2s}
+@media(pointer:coarse){#joystick{display:block}#side{width:145px;top:75px}#chat{height:150px}#hint{max-width:42vw;font-size:9px}}
+@media(max-width:600px){#brand b{font-size:11px}#status{font-size:9px;padding:8px}#side{width:128px}#players{max-height:75px}#chat{height:135px}}
+</style>
+</head><body>
+<div id="game"></div>
+<div id="login"><div id="loginbox" class="panel"><h1>🇮🇳 INDIA LIFE</h1><b>Multiplayer test world</b><p>Choose a display name to join the Guwahati test district. This prototype uses guest sessions; accounts are not saved yet.</p><input id="name" maxlength="18" placeholder="Your player name"><button class="primary" id="join">JOIN WORLD</button><p id="loginError"></p></div></div>
+<div id="top"><div id="brand" class="panel"><b>INDIA LIFE</b><small>ONLINE MULTIPLAYER TEST · GUWAHATI</small></div><div id="status" class="panel">Connecting…</div></div>
+<div id="side"><div id="players" class="panel">Players online: 0</div><div id="chat" class="panel"><b style="font-size:11px">WORLD CHAT</b><div id="messages"></div><div id="chatrow"><input id="message" maxlength="180" placeholder="Say something…"><button id="send">Send</button></div></div><button id="voice">🎙 Enable voice</button><button id="friend">＋ Add nearby friend</button></div>
+<div id="bottom"><div id="hint" class="panel">WASD / arrows to move · Shift to run · Mobile: joystick. Players in this room can see each other.</div></div>
+<div id="joystick"><div id="stick"></div></div><div id="toast" class="panel"></div>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const socket=io(); let myId=null, myName='', joined=false, voiceOn=false, localStream=null;
+const peers=new Map(), remote=new Map(), pendingFriends=new Set();
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x91b8ce);scene.fog=new THREE.Fog(0x91b8ce,75,260);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,600);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.shadowMap.enabled=true;renderer.toneMapping=THREE.ACESFilmicToneMapping;document.getElementById('game').appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xd8edff,0x53614a,2));
+const sun=new THREE.DirectionalLight(0xffe2b0,2.6);sun.position.set(-40,80,30);sun.castShadow=true;scene.add(sun);
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.85});
+function box(w,h,d,m,x,y,z){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(500,500),mat(0x64865a));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+box(25,.12,380,mat(0x303b43),0,.06,0);box(380,.12,20,mat(0x303b43),0,.06,0);box(34,.1,500,mat(0x397f9b),-150,.01,0);
+const palette=[0xd6b78d,0xc58f69,0xd9d1bd,0x9fb6b0,0xc5b6a0,0xd5c4a8];
+for(let x=-105;x<=105;x+=21)for(let z=-105;z<=105;z+=21){if(Math.abs(x)<22||Math.abs(z)<18)continue;let h=8+Math.random()*18;box(10+Math.random()*4,h,10+Math.random()*4,mat(palette[Math.floor(Math.random()*palette.length)]),x,h/2,z)}
+const treeMat=mat(0x315d3c);for(let i=0;i<65;i++){let x=(Math.random()-.5)*260,z=(Math.random()-.5)*260;if(Math.abs(x)<25||Math.abs(z)<24)continue;let tr=box(.5,3,.5,mat(0x76513a),x,1.5,z);let crown=new THREE.Mesh(new THREE.SphereGeometry(2,8,7),treeMat);crown.position.set(x,4,z);scene.add(crown)}
+function makeAvatar(name,color=0x24748a){const g=new THREE.Group();const torso=new THREE.Mesh(new THREE.CapsuleGeometry(.45,.85,5,9),mat(color));torso.position.y=1.1;g.add(torso);const head=new THREE.Mesh(new THREE.SphereGeometry(.3,12,10),mat(0xc98d63));head.position.y=2;g.add(head);scene.add(g);const label=document.createElement('div');label.textContent=name;return g}
+const me=makeAvatar('You',0xd18b48);me.position.set(3,0,30);
+const remotes=new Map();
+function addRemote(p){if(remotes.has(p.id))return;const avatar=makeAvatar(p.name,0x3d85ad);avatar.position.set(p.x||0,0,p.z||0);remotes.set(p.id,{avatar,target:new THREE.Vector3(p.x||0,0,p.z||0),name:p.name})}
+function removeRemote(id){const r=remotes.get(id);if(r){scene.remove(r.avatar);remotes.delete(id)}}
+let yaw=0;const keys={};addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+const joy=document.getElementById('joystick'),stick=document.getElementById('stick');let jActive=false,jx=0,jy=0;
+function drag(e){const r=joy.getBoundingClientRect(),dx=(e.clientX-r.left-r.width/2)/(r.width*.34),dy=(e.clientY-r.top-r.height/2)/(r.height*.34),l=Math.hypot(dx,dy),x=l>1?dx/l:dx,y=l>1?dy/l:dy;jx=x;jy=-y;stick.style.transform=`translate(${x*34}px,${y*34}px)`}
+joy.onpointerdown=e=>{jActive=true;joy.setPointerCapture(e.pointerId);drag(e)};joy.onpointermove=e=>{if(jActive)drag(e)};function joyEnd(){jActive=false;jx=jy=0;stick.style.transform='translate(0,0)'}joy.onpointerup=joyEnd;joy.onpointercancel=joyEnd;
+function toast(s){let t=document.getElementById('toast');t.textContent=s;t.style.opacity=1;clearTimeout(t._timer);t._timer=setTimeout(()=>t.style.opacity=0,2600)}
+function chatLine(s){let el=document.createElement('div');el.textContent=s;let m=document.getElementById('messages');m.appendChild(el);m.scrollTop=m.scrollHeight;while(m.children.length>40)m.firstChild.remove()}
+socket.on('connect',()=>{document.getElementById('status').textContent='Server connected · Join to play';});
+socket.on('connect_error',()=>{document.getElementById('status').textContent='Server unavailable';});
+document.getElementById('join').onclick=()=>{let n=document.getElementById('name').value.trim();if(!n){document.getElementById('loginError').textContent='Enter a player name.';return}myName=n;socket.emit('join-world',{name:n,room:'guwahati'},res=>{if(!res?.ok){document.getElementById('loginError').textContent=res?.error||'Could not join';return}myId=res.id;joined=true;document.getElementById('login').style.display='none';document.getElementById('status').textContent='🟢 Online · '+res.count+' players';(res.players||[]).forEach(addRemote);toast('Welcome '+n+'! You are in the same test room.')}})
+socket.on('player-joined',p=>{addRemote(p);chatLine('• '+p.name+' joined the world');});
+socket.on('player-left',p=>{removeRemote(p.id);chatLine('• '+p.name+' left the world');});
+socket.on('players-update',list=>{document.getElementById('players').innerHTML='<b>Players online: '+list.length+'</b><br>'+list.map(p=>'• '+escapeHtml(p.name)).join('<br>');document.getElementById('status').textContent='🟢 Online · '+list.length+' players';});
+socket.on('player-moved',p=>{let r=remotes.get(p.id);if(r){r.target.set(p.x,0,p.z);r.avatar.rotation.y=p.rot||0}});
+socket.on('world-chat',m=>chatLine(m.name+': '+m.text));
+function sendChat(){let input=document.getElementById('message'),text=input.value.trim();if(text&&joined){socket.emit('world-chat',text);input.value=''}}document.getElementById('send').onclick=sendChat;document.getElementById('message').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});
+document.getElementById('friend').onclick=()=>{let nearest=[...remotes.entries()].sort((a,b)=>a[1].avatar.position.distanceTo(me.position)-b[1].avatar.position.distanceTo(me.position))[0];if(!nearest){toast('No other player nearby yet. Invite a friend to join this room.');return}socket.emit('friend-request',{to:nearest[0]});toast('Friend request sent to '+nearest[1].name)};
+socket.on('friend-request',p=>{if(confirm(p.name+' sent you a friend request. Accept?'))socket.emit('friend-response',{from:p.id,accept:true});else socket.emit('friend-response',{from:p.id,accept:false})});
+socket.on('friend-result',p=>toast(p.message));
+
+// WebRTC voice: mesh calls for small rooms; not a scalable production voice service.
+async function startVoice(){if(!joined)return toast('Join the world first.');try{localStream=await navigator.mediaDevices.getUserMedia({audio:true});voiceOn=true;document.getElementById('voice').textContent='🔴 Mute voice';toast('Microphone enabled. Voice requires HTTPS and microphone permission.');for(const id of remotes.keys())createPeer(id,true)}catch(e){toast('Microphone unavailable: use HTTPS and allow microphone permission.')}} 
+function createPeer(id,offer){if(peers.has(id))return peers.get(id);const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});peers.set(id,pc);if(localStream)localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));pc.onicecandidate=e=>{if(e.candidate)socket.emit('voice-signal',{to:id,data:{candidate:e.candidate}})};pc.ontrack=e=>{let a=document.createElement('audio');a.autoplay=true;a.srcObject=e.streams[0];a.dataset.peer=id;document.body.appendChild(a)};if(offer)pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>socket.emit('voice-signal',{to:id,data:{description:pc.localDescription}}));return pc}
+document.getElementById('voice').onclick=async()=>{if(!voiceOn){await startVoice()}else{localStream?.getTracks().forEach(t=>t.enabled=false);voiceOn=false;document.getElementById('voice').textContent='🎙 Enable voice';toast('Microphone muted.')}};
+socket.on('voice-signal',async({from,data})=>{if(!voiceOn)return;let pc=createPeer(from,false);if(data.description){await pc.setRemoteDescription(data.description);if(data.description.type==='offer'){let a=await pc.createAnswer();await pc.setLocalDescription(a);socket.emit('voice-signal',{to:from,data:{description:pc.localDescription}})}}else if(data.candidate){try{await pc.addIceCandidate(data.candidate)}catch(e){}}});
+socket.on('friend-result',p=>toast(p.message));
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+let lastSend=0,lastPos=new THREE.Vector3();const clock=new THREE.Clock();
+function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);if(joined){let x=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),y=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0);if(jActive){x=jx;y=jy}let v=new THREE.Vector3(x,0,y);if(v.length()>1)v.normalize();if(v.lengthSq()>.01){let dir=new THREE.Vector3(v.x,0,v.z);me.position.addScaledVector(dir,(keys.shift?7:4.2)*dt);me.rotation.y=Math.atan2(dir.x,dir.z)}me.position.x=THREE.MathUtils.clamp(me.position.x,-175,175);me.position.z=THREE.MathUtils.clamp(me.position.z,-175,175);if(clock.elapsedTime-lastSend>.08&&(me.position.distanceTo(lastPos)>.08)){socket.emit('move',{x:me.position.x,z:me.position.z,rot:me.rotation.y});lastPos.copy(me.position);lastSend=clock.elapsedTime}}
+for(const r of remotes.values())r.avatar.position.lerp(r.target,1-Math.exp(-12*dt));
+const target=me.position.clone().add(new THREE.Vector3(0,1.5,0));let desired=me.position.clone().add(new THREE.Vector3(0,6.2,-10));camera.position.lerp(desired,1-Math.exp(-5*dt));camera.lookAt(target);renderer.render(scene,camera)}
+animate();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script></body></html>
